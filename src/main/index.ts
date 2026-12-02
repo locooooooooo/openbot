@@ -399,6 +399,10 @@ if (
 )
   process.exit(0);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (privateDesktop && process.argv.includes("--openbot-activate-existing")) {
+  if (hasSingleInstanceLock) app.releaseSingleInstanceLock();
+  process.exit(hasSingleInstanceLock ? 1 : 0);
+}
 if (hasSingleInstanceLock) {
   startMainLog(join(app.getPath("userData"), "logs"));
   crashReporter.start({ uploadToServer: false });

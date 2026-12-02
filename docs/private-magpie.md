@@ -58,6 +58,8 @@ Start Magpie, then run `bun run private:desktop`. To select another connection f
 
 Both a source build and an installed private desktop require the account, Signal, and Magpie addresses at startup. The private launcher supplies these addresses.
 
+Open the launcher again to bring the same window forward, including when the desktop is in the system tray. If a tunnel port is occupied without a matching desktop, the launcher stops.
+
 At sign-in, enter an email-shaped identifier such as `owner@example.test`. The private account service returns the one-time code to the desktop over the SSH tunnel. The desktop shows the code on the verification screen. Access to this tunnel grants access to the account service. Use it only from a trusted, single-user computer.
 
 The desktop stores each server's profile under `%APPDATA%\OpenBot Private\profiles`. The agent workspaces are in the profile's `Workspaces` directory. If you change the SSH destination string, the desktop opens a separate profile.

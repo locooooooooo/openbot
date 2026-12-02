@@ -39,12 +39,33 @@ async function launch() {
     throw new Error("Use an absolute identityFile path.");
   }
   const electron = require("electron");
-  await Promise.all([
-    access(electron),
-    access(join(root, "out", "main", "start.js")),
-    requireFreePort(3100),
-    requireFreePort(8081),
-  ]);
+  await Promise.all([access(electron), access(join(root, "out", "main", "start.js"))]);
+  const env = {
+    ...process.env,
+    OPENBOT_PRIVATE_MODE: "1",
+    OPENBOT_PRIVATE_SERVER_ID: `${config.server}:${port}`,
+    OPENBOT_AUTH_API_URL: account,
+    OPENBOT_REMOTE_SIGNAL_URL: signal,
+    OPENBOT_MAGPIE_BASE_URL: config.magpieBaseUrl || "http://127.0.0.1:3425/v1",
+  };
+  if (config.magpieModel) env.OPENBOT_MAGPIE_MODEL = config.magpieModel;
+  for (const name of Object.keys(env)) {
+    if (
+      name.startsWith("OPENBOT_DEV_") ||
+      ["ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL", "NODE_OPTIONS", "OPENBOT_MOBILE_AUTH_API_URL"].includes(name)
+    )
+      delete env[name];
+  }
+  const desktopOptions = { cwd: root, env, stdio: "inherit", windowsHide: true };
+  try {
+    await Promise.all([requireFreePort(3100), requireFreePort(8081)]);
+  } catch (error) {
+    if (error.code !== "EADDRINUSE") throw error;
+    const activation = spawn(electron, [root, "--openbot-activate-existing"], desktopOptions);
+    const [code] = await once(activation, "exit");
+    if (code !== 0) throw new Error("A tunnel port is already in use and this private desktop is not open.");
+    return;
+  }
   const sshArgs = [
     "-N",
     "-T",
@@ -92,23 +113,7 @@ async function launch() {
       if (Date.now() >= deadline) throw new Error("The private account service did not answer through SSH.");
       await delay(200);
     }
-    const env = {
-      ...process.env,
-      OPENBOT_PRIVATE_MODE: "1",
-      OPENBOT_PRIVATE_SERVER_ID: `${config.server}:${port}`,
-      OPENBOT_AUTH_API_URL: account,
-      OPENBOT_REMOTE_SIGNAL_URL: signal,
-      OPENBOT_MAGPIE_BASE_URL: config.magpieBaseUrl || "http://127.0.0.1:3425/v1",
-    };
-    if (config.magpieModel) env.OPENBOT_MAGPIE_MODEL = config.magpieModel;
-    for (const name of Object.keys(env)) {
-      if (
-        name.startsWith("OPENBOT_DEV_") ||
-        ["ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL", "NODE_OPTIONS", "OPENBOT_MOBILE_AUTH_API_URL"].includes(name)
-      )
-        delete env[name];
-    }
-    const desktop = spawn(electron, [root], { cwd: root, env, stdio: "inherit", windowsHide: true });
+    const desktop = spawn(electron, [root], desktopOptions);
     const [code] = await once(desktop, "exit");
     process.exitCode = code ?? 1;
   } finally {
