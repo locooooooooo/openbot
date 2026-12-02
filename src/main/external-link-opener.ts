@@ -10,6 +10,7 @@ import {
   externalLinkAppName,
 } from "@openbot/contracts/ipc";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
+import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Result, Schema } from "effect";
 import { PreferenceStore } from "./preference-file";
@@ -49,6 +50,9 @@ export class ExternalLinkOpener {
   }
 
   readonly open = Effect.fn("ExternalLinkOpener.open")(function* (this: ExternalLinkOpener, url: string) {
+    if (process.env.OPENBOT_PRIVATE_MODE === "1") {
+      return yield* new ExternalLinkFailure({ cause: new Error(sourceText("error.app.privateProgramBlocked")) });
+    }
     const { preference, platform, onFallback } = this.#dependencies;
     const target = preference.get().target;
     const page = webPage(url);

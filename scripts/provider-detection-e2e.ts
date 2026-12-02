@@ -3,11 +3,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "no
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { isDiscoverModelsResult } from "@openbot/contracts/ipc";
+import { DEFAULT_MODEL_SERVERS, isDiscoverModelsResult } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import { runCauseEffect } from "../src/backend/effect-boundary";
+import { probeModels } from "../src/backend/model-server-probe";
 import { type CustomProviderCipher, CustomProviderStore } from "../src/main/custom-provider-store";
-import { probeModels } from "../src/main/model-server-probe";
 import { ModelReleaseCatalog } from "../src/main/model-visibility";
 import { createProviderDetection } from "../src/main/provider-detection";
 import { ProviderDetectionSettingsStore } from "../src/main/provider-detection-settings-store";
@@ -34,6 +34,9 @@ interface ListedModel {
   modalities?: { input?: string[] | string };
   limit?: { context?: number; output?: number };
   context_length?: number;
+  context_window?: number;
+  max_output_tokens?: number;
+  reasoning_levels?: string[];
   architecture?: { input_modalities: string[] };
   top_provider?: { max_completion_tokens: number };
   max_model_len?: number;
@@ -74,6 +77,7 @@ interface Report {
     agentFound: string;
     agentStarted: boolean;
   };
+  privateDiscovery?: { modelServer: string; scannedServers: number; scannedAgents: number };
   catalogLimits?: unknown;
   tornCatalog?: unknown;
   edit?: {
@@ -123,6 +127,13 @@ try {
       top_provider: { max_completion_tokens: 163_840 },
     },
     { id: "vllm-model", object: "model", max_model_len: 32_768 },
+    {
+      id: "auto/fixture",
+      context_window: 1_048_576,
+      max_output_tokens: 393_216,
+      modalities: { input: ["text", "image"] },
+      reasoning_levels: ["high", "max"],
+    },
     { id: "text-only", modalities: { input: ["text"] } },
     { id: "odd-model", context_length: 12, limit: { output: 4_096 }, modalities: { input: "image" } },
     "bare-model",
@@ -133,21 +144,29 @@ try {
   await runCauseEffect(settings.load());
   const endpoints = new CustomProviderStore({ path: join(root, "custom-providers.json"), cipher });
   await runCauseEffect(endpoints.load());
+  const scannedAddresses: string[] = [];
   const detection = await Effect.runPromise(
     createProviderDetection({
       settings,
       customProviders: endpoints,
       customAgents: { configs: () => [] },
-      probe: probeModels,
+      probe: (target, timeoutMs) => {
+        scannedAddresses.push(target.baseUrl);
+        return probeModels(target, timeoutMs);
+      },
     }),
   );
   detections.push(detection);
 
   const agentFolder = join(root, "tools");
   const marker = join(root, "started");
+  const gooseCommand = join(agentFolder, process.platform === "win32" ? "goose.cmd" : "goose");
   await mkdir(agentFolder);
-  await writeFile(join(agentFolder, "goose"), `#!/bin/sh\ntouch "${marker}"\n`);
-  await chmod(join(agentFolder, "goose"), 0o755);
+  await writeFile(
+    gooseCommand,
+    process.platform === "win32" ? '@type nul > "%~dp0..\\started"\r\n' : `#!/bin/sh\ntouch "${marker}"\n`,
+  );
+  await chmod(gooseCommand, 0o755);
   await runCauseEffect(
     settings.set({
       enabled: true,
@@ -157,6 +176,40 @@ try {
     }),
   );
   const found = await Effect.runPromise(detection.scanModelServers());
+  assert.ok(
+    !scannedAddresses.includes(DEFAULT_MODEL_SERVERS.magpie.baseUrl),
+    "Regular discovery keeps its original addresses.",
+  );
+  const privateDiscovery = await Effect.runPromise(
+    createProviderDetection({
+      settings,
+      customProviders: endpoints,
+      customAgents: { configs: () => [] },
+      privateMagpie: { baseUrl: catalog.baseUrl, key: KEY },
+    }),
+  );
+  detections.push(privateDiscovery);
+  const privateScan = await Effect.runPromise(privateDiscovery.scanModelServers());
+  const privateAgents = await Effect.runPromise(privateDiscovery.scanAgents());
+  assert.deepEqual(privateAgents, []);
+  assert.equal(privateScan.length, 1);
+  const [magpie] = privateScan;
+  assert.ok(magpie, "The host finds Magpie at its configured address.");
+  assert.equal(magpie.id, "magpie");
+  assert.equal(magpie.name, "Magpie");
+  assert.equal(magpie.baseUrl, catalog.baseUrl);
+  assert.ok(magpie.models.some((model) => model.id === "auto/fixture"));
+  assert.equal(catalog.seen.at(-1)?.authorization, `Bearer ${KEY}`);
+  const beforePrivateDiscovery = other.seen.length;
+  await assert.rejects(
+    Effect.runPromise(privateDiscovery.discoverModels({ baseUrl: other.baseUrl, apiKey: null, headers: [] })),
+  );
+  assert.equal(other.seen.length, beforePrivateDiscovery);
+  report.privateDiscovery = {
+    modelServer: magpie.name,
+    scannedServers: privateScan.length,
+    scannedAgents: privateAgents.length,
+  };
   const row = found.find((server) => server.baseUrl === primary.baseUrl);
   assert.ok(row, "The listed address is found.");
   assert.deepEqual(
@@ -167,7 +220,7 @@ try {
   assert.equal(primary.seen.length, 1, "The redirect target gets only the direct request.");
   assert.equal(primary.seen[0]?.authorization, null, "A scan sends no key.");
   const agents = await Effect.runPromise(detection.scanAgents());
-  const goose = agents.find((agent) => agent.command === join(agentFolder, "goose"));
+  const goose = agents.find((agent) => agent.command === gooseCommand);
   assert.ok(goose, "The agent in the listed folder is found.");
   await assert.rejects(stat(marker), { code: "ENOENT" }, "The scan does not start the agent.");
   report.scan = {
@@ -316,6 +369,13 @@ try {
     { id: "router-model", inputs: ["pdf"], contextWindow: 131_072, maxOutput: 65_536 },
     { id: "router-full-cap", inputs: ["image"], contextWindow: 163_840 },
     { id: "vllm-model", contextWindow: 32_768 },
+    {
+      id: "auto/fixture",
+      inputs: ["image"],
+      contextWindow: 1_048_576,
+      maxOutput: 393_216,
+      reasoningEfforts: ["high", "max"],
+    },
     { id: "text-only", inputs: [] },
     { id: "odd-model" },
     { id: "bare-model" },

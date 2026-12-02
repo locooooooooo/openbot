@@ -1,6 +1,9 @@
 import { resolveLocale, translateFor } from "@openbot/i18n";
 import { app, dialog, shell } from "electron";
 import { DOWNLOAD_URL } from "./download-url";
+import { installPrivateDesktopNetwork } from "./private-desktop-network";
+
+installPrivateDesktopNetwork();
 
 function isDamagedInstallation(error: unknown): boolean {
   if (!app.isPackaged || !(error instanceof Error)) return false;

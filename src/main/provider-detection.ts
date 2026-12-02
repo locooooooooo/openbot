@@ -12,10 +12,11 @@ import {
   isNewCustomProviderId,
   sameCustomProviderOrigin,
 } from "@openbot/contracts/ipc";
+import { sourceText } from "@openbot/i18n/source";
 import { Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Scope } from "effect";
 import { scanAcpAgents } from "../backend/acp-agent-scan";
+import { ModelServerProbe, ModelServerRejected, type ProbeError } from "../backend/model-server-probe";
 import type { CustomProviderConfig } from "../backend/opencode-config";
-import { ModelServerProbe, type ProbeError } from "./model-server-probe";
 import type { ModelReleaseCatalog } from "./model-visibility";
 
 const SCAN_TIMEOUT_MS = 1_500;
@@ -31,6 +32,7 @@ export interface ProviderDetectionDependencies {
   settings: { get(): ProviderDetectionSettings };
   customProviders: { configs(): readonly CustomProviderConfig[] };
   customAgents: { configs(): readonly { id: string }[] };
+  privateMagpie?: { baseUrl: string; key: string | null } | null;
   probe?: Context.Service.Shape<typeof ModelServerProbe>["probe"];
   catalog?: ModelReleaseCatalog;
   scanAgents?: typeof scanAcpAgents;
@@ -63,7 +65,7 @@ function scanTargets(addresses: readonly string[]): KnownServer[] {
     keys.add(key);
     targets.push(server);
   };
-  for (const [id, server] of Object.entries(DEFAULT_MODEL_SERVERS)) add({ id, ...server });
+  for (const id of ["ollama", "lmstudio"] as const) add({ id, ...DEFAULT_MODEL_SERVERS[id] });
   for (const address of addresses) {
     const baseUrl = address.trim();
     if (!baseUrl) continue;
@@ -98,23 +100,26 @@ class ProviderDiscovery extends Context.Service<
         const injectedProbe = dependencies.probe;
         const injectedScanAgents = dependencies.scanAgents;
         const probe = injectedProbe ?? modelProbe.probe;
+        const magpie = dependencies.privateMagpie;
         const scan = Effect.fn("ProviderDiscovery.scanModelServers")(function* () {
           if (modelScan) return yield* Fiber.join(modelScan);
           const fiber = yield* Effect.forkIn(
             Effect.gen(function* () {
               const current = dependencies.settings.get();
               if (!current.enabled) return [];
-              const targets = scanTargets(current.addresses);
+              const targets = magpie
+                ? [{ id: "magpie", name: DEFAULT_MODEL_SERVERS.magpie.name, baseUrl: magpie.baseUrl }]
+                : scanTargets(current.addresses);
               const results = yield* Effect.forEach(
                 targets,
                 (target) =>
-                  probe({ baseUrl: target.baseUrl, apiKey: null, headers: [] }, SCAN_TIMEOUT_MS).pipe(
+                  probe({ baseUrl: target.baseUrl, apiKey: magpie?.key ?? null, headers: [] }, SCAN_TIMEOUT_MS).pipe(
                     Effect.map((models) => ({ target, models })),
                     Effect.catch(() => Effect.succeed(null)),
                   ),
                 { concurrency: "unbounded" },
               );
-              const taken = new Set(dependencies.customProviders.configs().map((config) => config.id));
+              const taken = new Set(magpie ? [] : dependencies.customProviders.configs().map((config) => config.id));
               const found: DetectedModelServer[] = [];
               for (const result of results) {
                 if (!result) continue;
@@ -138,7 +143,7 @@ class ProviderDiscovery extends Context.Service<
           const fiber = yield* Effect.forkIn(
             Effect.gen(function* () {
               const current = dependencies.settings.get();
-              if (!current.enabled) return [];
+              if (!current.enabled || magpie) return [];
               const input = {
                 folders: current.folders,
                 takenIds: new Set(dependencies.customAgents.configs().map((config) => config.id)),
@@ -155,6 +160,17 @@ class ProviderDiscovery extends Context.Service<
           return yield* Fiber.join(fiber);
         });
         const discoverModels = Effect.fn("ProviderDiscovery.discoverModels")(function* (input: DiscoverModelsInput) {
+          if (magpie) {
+            if (URL.parse(input.baseUrl)?.href.replace(/\/+$/, "") !== magpie.baseUrl) {
+              return yield* new ModelServerRejected({ message: sourceText("error.app.privateNetworkBlocked") });
+            }
+            const request = yield* Effect.forkIn(
+              probe({ baseUrl: magpie.baseUrl, apiKey: magpie.key, headers: [] }, DISCOVER_TIMEOUT_MS),
+              scope,
+              { startImmediately: true },
+            );
+            return { models: yield* Fiber.join(request) };
+          }
           let apiKey = input.apiKey;
           let headers = input.headers;
           const saved = input.savedProviderId

@@ -117,6 +117,7 @@ import {
 } from "./opencode-usage";
 import { openCodeWindowsShellEnv } from "./opencode-windows-shell";
 import { PiAgentClient } from "./pi-client";
+import { PrivateMagpieClient, privateMagpieSettings } from "./private-magpie-client";
 import {
   antigravityStatePaths,
   COPILOT_CONFINED_ENV,
@@ -653,7 +654,7 @@ function piProfileClient(
   });
 }
 
-export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
+const standardProviderDrivers: readonly BuiltInProviderDriver[] = [
   {
     id: "pi",
     signIn: { kind: "terminal", timeoutMs: CLI_LOGIN_TIMEOUT_MS },
@@ -1582,7 +1583,24 @@ function discoveryFolder(agentId: string): string {
 
 const CUSTOM_AGENTS_CLI: AgentCliInfo = { executable: "", version: "", source: "system" };
 
-const PROVIDER_DRIVERS = new Map(BUILT_IN_PROVIDER_DRIVERS.map((driver) => [driver.id, driver]));
+const magpie = privateMagpieSettings();
+export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = magpie
+  ? [
+      {
+        id: "opencode",
+        signIn: { kind: "external" },
+        catalog: { ownOrder: true, hiddenWhenSignedOut: true },
+        resolveCli: () => Effect.succeed({ executable: "", version: "Magpie", source: "system" }),
+        createClient: (_cli, _timeout, context) => new PrivateMagpieClient(magpie, context.history?.("opencode")),
+        createProfileClient: () => new PrivateMagpieClient(magpie),
+        authState: () => ({ kind: "opencode", email: null }),
+        validateAccount: () => undefined,
+      },
+    ]
+  : standardProviderDrivers;
+
+const PROVIDER_DRIVERS = new Map(standardProviderDrivers.map((driver) => [driver.id, driver]));
+for (const driver of BUILT_IN_PROVIDER_DRIVERS) PROVIDER_DRIVERS.set(driver.id, driver);
 
 export function requireProviderDriver(provider: AgentProviderId): BuiltInProviderDriver {
   const driver = PROVIDER_DRIVERS.get(provider);

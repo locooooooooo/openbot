@@ -26,7 +26,7 @@ export interface CustomProviderDraft {
   headers: PairItem[];
 }
 
-const CUSTOM_PROVIDER_PRESETS = ["ollama", "lmstudio", "openai-compatible"] as const;
+const CUSTOM_PROVIDER_PRESETS = ["magpie", "ollama", "lmstudio", "openai-compatible"] as const;
 export type CustomProviderPreset = (typeof CUSTOM_PROVIDER_PRESETS)[number];
 
 export function isCustomProviderPreset(value: unknown): value is CustomProviderPreset {

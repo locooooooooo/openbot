@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { uptime } from "node:os";
 import { join, resolve } from "node:path";
 import { parseInviteUrl, selfHostedApiOrigin } from "@openbot/contracts/invite-links";
@@ -320,7 +322,17 @@ if (developmentRemoteDebuggingPort) {
 }
 if (configureLinuxPasswordStore())
   logger.info(`No Chromium keyring for "${process.env.XDG_CURRENT_DESKTOP ?? ""}"; using gnome-libsecret.`);
-if (commandLineUserDataDirectory) {
+const privateDesktop = process.env.OPENBOT_PRIVATE_MODE === "1";
+if (privateDesktop) {
+  const authority = new URL(process.env.OPENBOT_AUTH_API_URL ?? "").origin;
+  const profileId = createHash("sha256")
+    .update(JSON.stringify([authority, process.env.OPENBOT_PRIVATE_SERVER_ID ?? ""]))
+    .digest("hex");
+  const profile = join(app.getPath("appData"), "OpenBot Private", "profiles", profileId);
+  mkdirSync(profile, { recursive: true, mode: 0o700 });
+  app.setPath("userData", profile);
+  app.setPath("sessionData", profile);
+} else if (commandLineUserDataDirectory) {
   app.setPath("userData", resolve(commandLineUserDataDirectory));
 } else if (!app.isPackaged) {
   app.setPath(
@@ -334,13 +346,17 @@ if (commandLineUserDataDirectory) {
     ),
   );
 }
-app.setName("OpenBot");
+app.setName(privateDesktop ? "OpenBot Private" : "OpenBot");
 const systemTimezone =
   serverMode || hostedServer || localServerChild
     ? applyServerTimezone(join(app.getPath("userData"), SERVER_TIMEZONE_PREFERENCE_FILE), process.env)
     : localTimezone;
 app.enableSandbox();
-const WINDOWS_APP_USER_MODEL_ID = app.isPackaged ? "app.openbot.desktop" : "app.openbot.desktop.dev";
+const WINDOWS_APP_USER_MODEL_ID = privateDesktop
+  ? "app.openbot.private"
+  : app.isPackaged
+    ? "app.openbot.desktop"
+    : "app.openbot.desktop.dev";
 if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
 if (
   app.isPackaged &&
@@ -1268,6 +1284,7 @@ async function presentApplication(): Promise<void> {
     (policy) => app.setActivationPolicy(policy),
     () => (windowsOpenInBackground() ? Promise.resolve() : (app.dock?.show() ?? Promise.resolve())),
   );
+  if (privateDesktop) return;
   await Effect.runPromise(
     installLinuxDesktopEntry({ platform: process.platform, environment: process.env, iconPath: appIconPath }),
   );

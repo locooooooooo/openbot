@@ -43,6 +43,9 @@ async function accountServiceFetch(input: string | URL | Request, init?: Request
 }
 
 export function centralAuthApiUrl(): string {
+  if (process.env.OPENBOT_PRIVATE_MODE === "1" && !process.env.OPENBOT_AUTH_API_URL) {
+    throw new Error("The private account service address is required.");
+  }
   return readCentralAuthApiUrl(
     process.env.OPENBOT_AUTH_API_URL,
     app.isPackaged ? "https://api.openbot.run" : "http://127.0.0.1:3100",
@@ -56,7 +59,10 @@ export function createCentralAuthManager(options: {
   const apiUrl = centralAuthApiUrl();
   return new CentralAuthManager({
     apiUrl,
-    mobileConnectApiUrl: readMobileConnectApiUrl(process.env.OPENBOT_MOBILE_AUTH_API_URL, apiUrl),
+    mobileConnectApiUrl:
+      process.env.OPENBOT_PRIVATE_MODE === "1"
+        ? apiUrl
+        : readMobileConnectApiUrl(process.env.OPENBOT_MOBILE_AUTH_API_URL, apiUrl),
     storagePath: join(app.getPath("userData"), CENTRAL_AUTH_FILE),
     fetch: accountServiceFetch,
     ...safeStorageCipher("error.app.macSecureStorageUnavailable"),

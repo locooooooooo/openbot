@@ -9,6 +9,7 @@ import {
 import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { Effect } from "effect";
 import { isMissingFileError } from "../backend/file-errors";
+import { privateMagpieSettings } from "../backend/private-magpie-client";
 import { type PreferenceFileFailure, readPreferenceFile, writePreferenceFile } from "./preference-file";
 
 interface StoredSetup {
@@ -21,6 +22,9 @@ interface StoredSetup {
 const EMPTY_SETUP: AppSetupState = { completed: false, preferredProvider: null, preferredModel: null };
 
 export function readSetupState(path: string): Effect.Effect<AppSetupState, PreferenceFileFailure> {
+  const magpie = privateMagpieSettings();
+  if (magpie)
+    return Effect.succeed({ completed: true, preferredProvider: "opencode", preferredModel: magpie.preferredModel });
   return readPreferenceFile(path, (parsed): AppSetupState => {
     if (
       !isDynamicRecord(parsed) ||

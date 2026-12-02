@@ -161,6 +161,7 @@ export class AgentTerminals {
   }
 
   readonly open = Effect.fn("AgentTerminals.open")(function* (this: AgentTerminals, input: TerminalOpenInput) {
+    if (process.env.OPENBOT_PRIVATE_MODE === "1") return yield* startFailed();
     const shell = this.#shells.get(input.agentId);
     if (shell?.running) {
       shell.pty.resize(input.cols, input.rows);

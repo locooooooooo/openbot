@@ -709,7 +709,7 @@ export class ProviderRuntime implements ProviderPort {
   }
 
   requireProviderOn(provider: AgentProvider): void {
-    if (this.#off.has(provider))
+    if (this.#off.has(provider) || (process.env.OPENBOT_PRIVATE_MODE === "1" && provider !== "opencode"))
       throw new Error(sourceText("error.provider.off", { provider: providerLabel(provider) }));
   }
 
@@ -718,6 +718,11 @@ export class ProviderRuntime implements ProviderPort {
     provider: AgentProvider,
     on: boolean,
   ) {
+    if (on && process.env.OPENBOT_PRIVATE_MODE === "1" && provider !== "opencode") {
+      return yield* new ProviderOperationFailed({
+        cause: new Error(sourceText("error.provider.off", { provider: providerLabel(provider) })),
+      });
+    }
     if (provider === "acp")
       return yield* new ProviderOperationFailed({ cause: new Error("Invalid built-in provider.") });
     if (on === !this.#off.has(provider)) return this.status();

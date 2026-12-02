@@ -320,6 +320,14 @@ export function createMainWindowController({
         backgroundThrottling: !backgroundWindows,
       },
     });
+    if (process.env.OPENBOT_PRIVATE_MODE === "1") {
+      window.setTitle(app.getName());
+      window.on("page-title-updated", (event, title) => {
+        event.preventDefault();
+        const name = app.getName();
+        window.setTitle(title && title !== "OpenBot" && title !== name ? `${title} · ${name}` : name);
+      });
+    }
     hideMenuBar(window);
     followWindowGlass(window, MAIN_WINDOW_DARK_BACKGROUND);
 

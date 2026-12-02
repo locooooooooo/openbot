@@ -421,6 +421,19 @@ const STYLE_PLAN: Record<ResponseStyle, string> = {
     "For three or more steps, keep your native plan or todo tool current and mark each step done when it is done; do not repeat the plan as prose.",
 };
 
+export function textChatInstructions(
+  agent: AgentSummary,
+  memories: readonly AgentMemory[],
+  file: PromptInstructionsFile | null,
+) {
+  return [
+    "Reply to the user in text. This chat has no tools.",
+    tagSafe(JSON.stringify({ name: agent.name, title: agent.title, description: agent.description })),
+    ...instructionsFileSection(file),
+    ...(memories.length ? [MEMORY_LABEL, serializeEssentialMemories(memories)] : []),
+  ].join("\n");
+}
+
 export function developerInstructions(
   agent: AgentSummary,
   sharedRoot: string,

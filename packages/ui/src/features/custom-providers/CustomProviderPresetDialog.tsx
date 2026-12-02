@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL_SERVERS, type DefaultModelServerId } from "@openbot/contracts/ipc";
 import {
   Badge,
   Bot,
@@ -19,7 +20,7 @@ import type { CustomProviderPresetId, LocalServerProbe } from "./custom-provider
 
 interface CustomProviderPresetDialogProps {
   open: boolean;
-  probes?: Partial<Record<"ollama" | "lmstudio", LocalServerProbe>>;
+  probes?: Partial<Record<DefaultModelServerId, LocalServerProbe>>;
   onChoose: (preset: CustomProviderPresetId) => void;
   onCancel: () => void;
 }
@@ -101,6 +102,12 @@ export function CustomProviderPresetDialog(props: CustomProviderPresetDialogProp
       description: () => t("customProvider.preset.lmstudioDescription"),
     },
     {
+      id: "magpie",
+      icon: () => <HardDrive />,
+      title: () => DEFAULT_MODEL_SERVERS.magpie.name,
+      description: () => DEFAULT_MODEL_SERVERS.magpie.baseUrl,
+    },
+    {
       id: "openai-compatible",
       icon: () => <Globe2 />,
       title: () => t("customProvider.preset.openaiCompatible"),
@@ -118,7 +125,7 @@ export function CustomProviderPresetDialog(props: CustomProviderPresetDialogProp
   ];
 
   const probe = (id: CustomProviderPresetId): LocalServerProbe | undefined =>
-    id === "ollama" || id === "lmstudio" ? props.probes?.[id] : undefined;
+    id === "acp" || id === "openai-compatible" ? undefined : props.probes?.[id];
 
   return (
     <Dialog.Root open={props.open} onOpenChange={(open) => !open && props.onCancel()}>

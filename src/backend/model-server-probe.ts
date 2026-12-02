@@ -10,7 +10,7 @@ import {
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { Context, Effect, Layer, Schema } from "effect";
-import { readLimitedBody } from "../backend/limited-body";
+import { readLimitedBody } from "./limited-body";
 
 const MODEL_LIST_BODY_LIMIT = 1024 * 1024;
 
@@ -42,7 +42,7 @@ class ModelServerTimeout extends Schema.TaggedError<ModelServerTimeout>()("Model
   message: Schema.String,
 }) {}
 
-class ModelServerRejected extends Schema.TaggedError<ModelServerRejected>()("ModelServerRejected", {
+export class ModelServerRejected extends Schema.TaggedError<ModelServerRejected>()("ModelServerRejected", {
   message: Schema.String,
 }) {}
 
@@ -159,8 +159,12 @@ const LISTED_INPUT_KINDS: ReadonlyMap<string, CustomProviderInputKind> = new Map
 function modelDetails(entry: DynamicRecord): Omit<DetectedModel, "id"> {
   const limit = isDynamicRecord(entry.limit) ? entry.limit : {};
   const topProvider = isDynamicRecord(entry.top_provider) ? entry.top_provider : {};
-  const contextWindow = [limit.context, entry.context_length, entry.max_model_len].find(isCustomProviderContextWindow);
-  const maxOutput = [limit.output, topProvider.max_completion_tokens].find(isCustomProviderMaxOutput);
+  const contextWindow = [limit.context, entry.context_length, entry.context_window, entry.max_model_len].find(
+    isCustomProviderContextWindow,
+  );
+  const maxOutput = [limit.output, topProvider.max_completion_tokens, entry.max_output_tokens].find(
+    isCustomProviderMaxOutput,
+  );
   const listed = [
     isDynamicRecord(entry.modalities) ? entry.modalities.input : undefined,
     isDynamicRecord(entry.architecture) ? entry.architecture.input_modalities : undefined,
@@ -171,7 +175,9 @@ function modelDetails(entry: DynamicRecord): Omit<DetectedModel, "id"> {
       )
     : undefined;
   const reasoning = isDynamicRecord(entry.reasoning) ? entry.reasoning : {};
-  const listedEfforts = [reasoning.supported_efforts, entry.reasoning_efforts].find(Array.isArray);
+  const listedEfforts = [reasoning.supported_efforts, entry.reasoning_efforts, entry.reasoning_levels].find(
+    Array.isArray,
+  );
   const reasoningEfforts = Array.isArray(listedEfforts)
     ? CUSTOM_PROVIDER_REASONING_EFFORTS.filter((effort) => listedEfforts.includes(effort))
     : [];

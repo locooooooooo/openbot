@@ -27,6 +27,7 @@ import type {
   VoiceStreamTranscript,
 } from "@openbot/contracts/ipc";
 import {
+  AGENT_PROVIDERS,
   agentBrowserProfile,
   agentMemoryEnabled,
   type ChannelCommand,
@@ -112,6 +113,7 @@ import { OpenBotDatabase } from "../backend/openbot-database";
 import { PASSWORD_MANAGER_BRANDS } from "../backend/password-vault";
 import { passwordVaultRouter } from "../backend/password-vault-router";
 import { perfTime } from "../backend/perf-probe-hooks";
+import { privateMagpieSettings } from "../backend/private-magpie-client";
 import { sweepProviderTemp } from "../backend/provider-temp";
 import { routineFlowRoutines } from "../backend/routine-flows/routine-flow-routines";
 import { RoutineFlowStore } from "../backend/routine-flows/routine-flow-store";
@@ -1111,6 +1113,7 @@ export async function createApplicationServices({
   prepareForUpdateInstall,
   quitting,
 }: ApplicationServiceContext): Promise<ApplicationServices> {
+  const privateMode = process.env.OPENBOT_PRIVATE_MODE === "1";
   performance.mark("openbot:services.start");
   teardown.push(
     TEARDOWN_ORDER.providerLog,
@@ -1358,7 +1361,7 @@ export async function createApplicationServices({
     homedir(),
     new OpenBotDatabase(app.getPath("userData"), checkDatabaseIntegrityInHost),
     () => agentDefaults.get(),
-    localServerChild?.agentRoot,
+    privateMode ? join(app.getPath("userData"), "Workspaces") : localServerChild?.agentRoot,
     () => hostAgentLimitPreference.agentLimit(),
   );
   const hostAgentLimit = hostAgentLimitSetting(hostAgentLimitPreference, () => store.agentCount());
@@ -1835,9 +1838,11 @@ export async function createApplicationServices({
   performance.mark("openbot:services.preferences");
   await runCauseEffect(providerDetectionSettings.load());
   const modelReleaseCatalog = new ModelReleaseCatalog();
+  const privateMagpie = privateMagpieSettings();
   const providerDetection = await Effect.runPromise(
     createProviderDetection({
       settings: providerDetectionSettings,
+      privateMagpie,
       customProviders,
       customAgents,
       catalog: modelReleaseCatalog,
@@ -2187,7 +2192,7 @@ export async function createApplicationServices({
     ),
     resolveApiUrl: (path) => centralAuth.resolveApiUrl(path),
   });
-  const pluginCatalogRefresh = Effect.runFork(pluginCatalog.refreshLoop());
+  const pluginCatalogRefresh = Effect.runFork(privateMode ? Effect.void : pluginCatalog.refreshLoop());
   teardown.push(TEARDOWN_ORDER.pluginCatalog, "the plugin catalog refresh", () =>
     Effect.runPromise(Fiber.interrupt(pluginCatalogRefresh)),
   );
@@ -2348,7 +2353,7 @@ export async function createApplicationServices({
     computerUseForegroundInput,
     computerUseMissingPermissions: () => cuaDriver.missingPermissions(),
     requestTimeoutMs: 30_000,
-    offProviders: providerUse.off(),
+    offProviders: privateMagpie ? AGENT_PROVIDERS.filter((provider) => provider !== "opencode") : providerUse.off(),
     providerAccounts,
     saveProviderUse: (provider, on) =>
       providerUse.set(provider, on).pipe(
@@ -2835,16 +2840,16 @@ export async function createApplicationServices({
     }
   });
   const computerUseWarmUp = Effect.runFork(
-    cuaDriver.warmUp().pipe(
-      Effect.tap(() => Effect.sync(startComputerUseHighlight)),
-      Effect.exit,
-    ),
+    (privateMode
+      ? Effect.void
+      : cuaDriver.warmUp().pipe(Effect.tap(() => Effect.sync(startComputerUseHighlight)))
+    ).pipe(Effect.exit),
   );
   service.on("event", (event) => {
     if (event.type === "turn-started") startComputerUseHighlight();
     if (event.type === "turn-completed" && !event.continues) computerUseDisplayAwake.turnEnded();
   });
-  if (!setupState.completed || service.enabledMcpServers().length > 0)
+  if (!privateMode && (!setupState.completed || service.enabledMcpServers().length > 0))
     Effect.runFork(providerRuntimes.ensureToolRuntimes());
   performance.mark("openbot:services.messaging");
   await runCauseEffect(sidebarLayout.reconcileAgents(service.sidebarChatIds()));
@@ -2874,12 +2879,14 @@ export async function createApplicationServices({
     else if (event.type === "agents-changed" && runsAsServer) trackSystemCliVersionsOnly(service.getStatus());
   });
   providerRuntimes.on("status", forwardProviderRuntimeStatus);
-  if (diskRestoring()) {
-    updateCheckWait = Effect.runFork(
-      diskRestoreEnded.pipe(Effect.andThen(Effect.sync(() => providerRuntimes.startUpdateChecks()))),
-    );
-  } else {
-    providerRuntimes.startUpdateChecks();
+  if (!privateMode) {
+    if (diskRestoring()) {
+      updateCheckWait = Effect.runFork(
+        diskRestoreEnded.pipe(Effect.andThen(Effect.sync(() => providerRuntimes.startUpdateChecks()))),
+      );
+    } else {
+      providerRuntimes.startUpdateChecks();
+    }
   }
   providerRuntimes.on("ready", (runtime) => {
     if (isManagedToolRuntime(runtime)) Effect.runFork(service.refreshAllAgentRuntimes("after-background-work"));
@@ -3744,11 +3751,17 @@ export async function createApplicationServices({
             centralAuth.applyTransferredOwnerSession(hostId, session).pipe(toRemoteWorkflowError),
         }
       : {}),
-    sendLiveActivityPush: (hostId, push) => centralAuth.sendLiveActivityPush(hostId, push).pipe(toRemoteWorkflowError),
-    sendAndroidLiveUpdate: (hostId, push) =>
-      centralAuth.sendAndroidLiveUpdate(hostId, push).pipe(toRemoteWorkflowError),
-    sendPushNotification: (hostId, push) => centralAuth.sendPushNotification(hostId, push).pipe(toRemoteWorkflowError),
-    pushNotificationStore,
+    ...(privateMode
+      ? {}
+      : {
+          sendLiveActivityPush: (hostId, push) =>
+            centralAuth.sendLiveActivityPush(hostId, push).pipe(toRemoteWorkflowError),
+          sendAndroidLiveUpdate: (hostId, push) =>
+            centralAuth.sendAndroidLiveUpdate(hostId, push).pipe(toRemoteWorkflowError),
+          sendPushNotification: (hostId, push) =>
+            centralAuth.sendPushNotification(hostId, push).pipe(toRemoteWorkflowError),
+          pushNotificationStore,
+        }),
     awayAfterMs,
     hostComputerInUse: (event) => {
       const window = windows.getMainWindow();
@@ -3927,7 +3940,8 @@ export async function createApplicationServices({
     throw new Error(`Unsupported analytics platform: ${analyticsPlatform}`);
   }
   performance.mark("openbot:services.remote-desktop");
-  const analyticsEnabled = (app.isPackaged && appVariant === "production") || analyticsCaptureUrl !== null;
+  const analyticsEnabled =
+    !privateMode && ((app.isPackaged && appVariant === "production") || analyticsCaptureUrl !== null);
   const analyticsInstallId = analyticsEnabled
     ? await Effect.runPromise(
         readAnalyticsInstallId(join(app.getPath("userData"), ANALYTICS_INSTALL_ID_FILE), Date.now()),
@@ -4450,6 +4464,7 @@ export async function createApplicationServices({
       (process.env.OPENBOT_HOSTED_SERVER === "1" || (serverModeEnvironment !== null && installationMode === "self")) &&
       existsSync(HOSTED_UPDATE_TRIGGER));
   const updatesEnabled =
+    !privateMode &&
     !localServerChild &&
     app.isPackaged &&
     !isNixStoreInstall() &&

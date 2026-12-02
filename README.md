@@ -1,5 +1,7 @@
 # OpenBot
 
+This fork includes **OpenBot Private**. Its desktop connects through SSH to an account service and Signal on your server. Magpie runs on the desktop computer. To build the fork and open the private desktop, see [Private desktop and server](docs/private-magpie.md).
+
 [![CI](https://github.com/nightly-labs/openbot/actions/workflows/ci.yml/badge.svg)](https://github.com/nightly-labs/openbot/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-blue.svg)](LICENSE)
 

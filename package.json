@@ -1,6 +1,6 @@
 {
   "name": "openbot",
-  "productName": "OpenBot",
+  "productName": "OpenBot Private",
   "desktopName": "openbot.desktop",
   "version": "0.81.3",
   "description": "A local-first multi-agent desktop workspace for Codex, Claude, and Grok.",
@@ -91,6 +91,11 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "private:desktop": "node scripts/private-desktop.mjs",
+    "private:server:build": "node scripts/private-server/build.mjs",
+    "test:private-server": "node scripts/private-server/smoke.mjs",
+    "test:private-network": "bun scripts/private-network-e2e.ts",
+    "test:private-magpie": "bun scripts/private-magpie-e2e.ts",
     "prepare": "bun scripts/install-git-hooks.ts",
     "postinstall": "bun scripts/electron-dist-cache.ts restore && bun scripts/install-electron.ts && bun scripts/electron-dist-cache.ts save && bun scripts/stamp-install.ts",
     "api:start": "bun run --cwd apps/auth-api start",

@@ -1,6 +1,8 @@
 import { defineMessages } from "../../../message";
 
 export const messages = defineMessages("error.provider", {
+  "error.provider.magpieTextInput": "Send a text message to the private Magpie gateway.",
+  "error.provider.magpieHistorySave": "OpenBot could not save this Magpie turn on the host.",
   "error.provider.mcpConfig":
     "OpenBot could not register MCP servers in the Codex configuration. Check that your Codex config.toml is valid and writable, then restart OpenBot.",
   "error.provider.computerUseConfig":

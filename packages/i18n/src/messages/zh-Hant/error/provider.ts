@@ -3,6 +3,8 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/error/provider";
 
 export const messages = {
+  "error.provider.magpieTextInput": "請向私有 Magpie 閘道器傳送文字訊息。",
+  "error.provider.magpieHistorySave": "OpenBot 無法在主機上儲存本次 Magpie 對話。",
   "error.provider.mcpConfig":
     "OpenBot 無法在 Codex 配置中註冊 MCP 伺服器。請確認 Codex 的 config.toml 有效且可寫，然後重新啟動 OpenBot。",
   "error.provider.computerUseConfig":

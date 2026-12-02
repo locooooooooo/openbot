@@ -66,6 +66,7 @@ import {
   developerInstructions,
   memoryContext,
   type SectionTeammates,
+  textChatInstructions,
   type VaultContents,
 } from "./developer-instructions";
 import {
@@ -1232,6 +1233,8 @@ export class ThreadLifecycle {
   ): DynamicRecord {
     const memoryEnabled = agentMemoryEnabled(agent);
     const memories = memoryEnabled ? this.#memories.essentialFor(agent.id) : [];
+    if (client.textChatOnly)
+      return { developerInstructions: textChatInstructions(agent, memories, instructionsFile.file) };
     const options = {
       ...(folders ? { folders } : {}),
       computerUseInOwnChat,
@@ -1301,6 +1304,7 @@ export class ThreadLifecycle {
   }
 
   readonly #homeSkills = Effect.fn("ThreadLifecycle.homeSkills")(function* (agent: AgentSummary, client: AgentClient) {
+    if (client.textChatOnly) return [];
     const descriptor = agentProviderDescriptor(client.provider);
     if (descriptor.homeSkills !== "instructions") return [];
     const read = new Set<string>();
@@ -1323,7 +1327,7 @@ export class ThreadLifecycle {
   ) {
     const enforced = workspaceAccessEnforced(agent);
     const read =
-      client.provider === "claude" && enforced
+      client.textChatOnly || (client.provider === "claude" && enforced)
         ? []
         : agentProviderDescriptor(client.provider).workspaceInstructionFiles;
     const file = yield* promptInstructionsFile(agent.workspacePath, read);

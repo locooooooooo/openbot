@@ -1,5 +1,9 @@
 # Privacy
 
+## Private desktop with Magpie
+
+The private desktop uses a separate profile for each configured account service and SSH destination. It stores chats and agent files on the desktop computer. The SSH tunnel carries account and Signal traffic to the server you configure. That server stores account and session records in its private state directory. The desktop sends the selected conversation context to the configured Magpie endpoint. Magpie controls any subsequent model routing. The private desktop disables upstream analytics, error uploads and automatic host updates. See [the private deployment guide](docs/private-magpie.md) for its network policy and verification commands.
+
 OpenBot is local-first, but it is not offline-only. Agent workspaces, conversations, attachments,
 browser data, and team data stay on the computer that runs OpenBot. The one exception is the
 encrypted copy that the signed-in mobile app keeps of what it shows (see the mobile section below).

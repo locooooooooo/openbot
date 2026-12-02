@@ -1,65 +1,67 @@
 import { describe, expect, it } from "vitest";
-import { buildContentSecurityPolicy, readSelfHostedSignalOrigin } from "./content-security-policy";
+import { buildContentSecurityPolicy } from "./content-security-policy";
+import { readPrivateNetworkPolicy } from "./private-network-policy";
 
-describe("buildContentSecurityPolicy", () => {
-  it("allows the production analytics endpoint", () => {
-    const policy = buildContentSecurityPolicy(true);
+const services = {
+  OPENBOT_AUTH_API_URL: "https://account.example.test",
+  OPENBOT_REMOTE_SIGNAL_URL: "wss://signal.example.test:8443/v1/signal",
+  OPENBOT_MAGPIE_BASE_URL: "http://127.0.0.1:3425/v1",
+};
 
-    expect(policy).toContain(
-      "connect-src 'self' openbot-attachment: openbot-remote-attachment: https://analytics.openbot.run ws://127.0.0.1:* wss://*.openbot.run",
-    );
-    expect(policy.split("; ").find((directive) => directive.startsWith("connect-src "))).not.toContain("localhost");
+function policy(env: NodeJS.ProcessEnv, packaged: boolean): string[] {
+  return buildContentSecurityPolicy(readPrivateNetworkPolicy(env, packaged).origins).split("; ");
+}
+
+describe("the private renderer content policy", () => {
+  it.each([true, false])("grants network access only to configured origins when packaged=%s", (packaged) => {
+    const directives = policy(services, packaged);
+    const sources =
+      "https://account.example.test wss://account.example.test wss://signal.example.test:8443 http://127.0.0.1:3425";
+    expect(directives).toContain(`connect-src 'self' openbot-attachment: openbot-remote-attachment: ${sources}`);
+    expect(directives.find((entry) => entry.startsWith("img-src "))).toMatch(/ http:\/\/127\.0\.0\.1:3425$/u);
+    expect(directives.join(" ")).not.toMatch(/openbot\.run| https:(?: |$)/u);
   });
 
-  it.each([true, false])("allows loopback viewer frames when packaged=%s", (packaged) => {
-    const directives = buildContentSecurityPolicy(packaged).split("; ");
-    expect(directives.find((directive) => directive.startsWith("frame-src "))).toBe(
-      "frame-src 'self' openbot-attachment: openbot-remote-attachment: openbot-visual: openbot-remote-visual: https://*.openbot.run http://127.0.0.1:* http://localhost:*",
-    );
-    expect(directives.find((directive) => directive.startsWith("script-src "))).toBe("script-src 'self'");
-  });
-
-  it("lets the renderer play an attachment recording, but only from the attachment schemes", () => {
-    const policy = buildContentSecurityPolicy(true);
-
-    expect(policy).toContain("media-src 'self' blob: openbot-attachment: openbot-remote-attachment:");
-    expect(policy).not.toContain("media-src 'self' blob: openbot-attachment: openbot-remote-attachment: https:");
-  });
-
-  it("keeps local development sources", () => {
-    const policy = buildContentSecurityPolicy(false, "ws://192.168.1.143:3101/v1/signal");
-
-    expect(policy).toContain("http://localhost:*");
-    expect(policy).toContain("ws://localhost:*");
-    expect(policy).toContain("ws://192.168.1.143:3101");
-  });
-
-  it("does not add public or production Signal origins through the development option", () => {
-    expect(buildContentSecurityPolicy(false, "ws://signal.example.com/v1/signal")).not.toContain(
-      "ws://signal.example.com",
-    );
-    expect(buildContentSecurityPolicy(true, "ws://192.168.1.143:3101/v1/signal")).not.toContain(
-      "ws://192.168.1.143:3101",
+  it.each([true, false])("keeps local viewer, script and media restrictions when packaged=%s", (packaged) => {
+    const directives = policy(services, packaged);
+    expect(directives).toContain("script-src 'self'");
+    expect(directives).toContain("object-src 'none'");
+    expect(directives).toContain("base-uri 'none'");
+    expect(directives).toContain("media-src 'self' blob: openbot-attachment: openbot-remote-attachment:");
+    expect(directives).toContain(
+      "frame-src 'self' openbot-attachment: openbot-remote-attachment: openbot-visual: openbot-remote-visual: http://127.0.0.1:* http://localhost:*",
     );
   });
 
-  it("adds only the origin of a self-hosted Signal to connect-src", () => {
-    const origin = readSelfHostedSignalOrigin("https://api.example.com", "wss://signal.example.com:8443/v1/signal");
-    const connect = buildContentSecurityPolicy(true, undefined, origin)
-      .split("; ")
-      .find((directive) => directive.startsWith("connect-src "));
+  it("allows the exact local development renderer and reload origin only in a source build", () => {
+    const development = { ...services, ELECTRON_RENDERER_URL: "http://localhost:5399" };
+    const connect = policy(development, false).find((entry) => entry.startsWith("connect-src "));
+    expect(connect).toContain(" http://localhost:5399 ws://localhost:5399");
+    expect(connect).not.toContain("localhost:*");
+    expect(policy(development, true).join(" ")).not.toContain("localhost:5399");
+  });
 
-    expect(origin).toBe("wss://signal.example.com:8443");
-    expect(connect).toContain(" wss://signal.example.com:8443");
-    expect(readSelfHostedSignalOrigin(undefined, undefined)).toBeNull();
+  it("rejects a development renderer on a different computer", () => {
+    expect(() => policy({ ...services, ELECTRON_RENDERER_URL: "https://renderer.example.test" }, false)).toThrow(
+      "loopback",
+    );
+  });
+
+  it("allows a loopback Signal tunnel and stores only its origin", () => {
+    const connect = policy({ ...services, OPENBOT_REMOTE_SIGNAL_URL: "ws://127.0.0.1:8081/v1/signal" }, true).find(
+      (entry) => entry.startsWith("connect-src "),
+    );
+    expect(connect).toContain(" ws://127.0.0.1:8081 ");
+    expect(connect).not.toContain("/v1/signal");
   });
 
   it.each([
-    [undefined, "wss://signal.example.com/v1/signal", "OPENBOT_REMOTE_SIGNAL_URL needs OPENBOT_AUTH_API_URL."],
-    ["https://api.example.com", "ws://signal.example.com/v1/signal", "must be a wss: URL"],
-    ["https://api.example.com", "https://signal.example.com/v1/signal", "must be a wss: URL"],
-    ["https://api.example.com", "wss://user:pass@signal.example.com/v1/signal", "must be a wss: URL"],
-  ])("refuses a self-hosted Signal URL with auth API %s and Signal %s", (authApiUrl, signalUrl, message) => {
-    expect(() => readSelfHostedSignalOrigin(authApiUrl, signalUrl)).toThrow(message);
+    "ws://signal.example.test/v1/signal",
+    "https://signal.example.test/v1/signal",
+    "wss://user:pass@signal.example.test/v1/signal",
+    "wss://signal.openbot.run/v1/signal",
+    "wss://*.example.test/v1/signal",
+  ])("rejects an invalid Signal origin %s", (url) => {
+    expect(() => policy({ ...services, OPENBOT_REMOTE_SIGNAL_URL: url }, true)).toThrow("OPENBOT_REMOTE_SIGNAL_URL");
   });
 });

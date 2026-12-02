@@ -4,9 +4,9 @@ import {
   CUSTOM_PROVIDER_LIMITS,
   type CustomProviderResult,
   type CustomProviderSummary,
+  DEFAULT_MODEL_SERVERS,
   type UpdateCustomProviderInput,
 } from "@openbot/contracts/ipc";
-import type { MobileTextKey } from "@openbot/i18n/mobile";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Typography } from "heroui-native";
 import Bot from "lucide-react-native/icons/bot";
@@ -110,32 +110,6 @@ export function ServerCustomProviderScreen() {
   );
 }
 
-const PRESET_ROWS = [
-  {
-    preset: "ollama",
-    icon: HardDrive,
-    title: "mobile.server.customProviders.preset.ollama",
-    description: "mobile.server.customProviders.preset.ollamaDescription",
-  },
-  {
-    preset: "lmstudio",
-    icon: HardDrive,
-    title: "mobile.server.customProviders.preset.lmstudio",
-    description: "mobile.server.customProviders.preset.lmstudioDescription",
-  },
-  {
-    preset: "openai-compatible",
-    icon: Globe,
-    title: "mobile.server.customProviders.preset.openaiCompatible",
-    description: "mobile.server.customProviders.preset.openaiCompatibleDescription",
-  },
-] as const satisfies readonly {
-  preset: CustomProviderPreset;
-  icon: typeof Globe;
-  title: MobileTextKey;
-  description: MobileTextKey;
-}[];
-
 function CustomProviderPresets({
   serverId,
   registry,
@@ -147,6 +121,37 @@ function CustomProviderPresets({
 }) {
   const { t } = useText();
   const muted = String(useCSSVariable("--openbot-text-grouped-secondary"));
+  const rows = [
+    {
+      preset: "ollama",
+      icon: HardDrive,
+      title: t("mobile.server.customProviders.preset.ollama"),
+      description: t("mobile.server.customProviders.preset.ollamaDescription"),
+    },
+    {
+      preset: "lmstudio",
+      icon: HardDrive,
+      title: t("mobile.server.customProviders.preset.lmstudio"),
+      description: t("mobile.server.customProviders.preset.lmstudioDescription"),
+    },
+    {
+      preset: "magpie",
+      icon: HardDrive,
+      title: DEFAULT_MODEL_SERVERS.magpie.name,
+      description: DEFAULT_MODEL_SERVERS.magpie.baseUrl,
+    },
+    {
+      preset: "openai-compatible",
+      icon: Globe,
+      title: t("mobile.server.customProviders.preset.openaiCompatible"),
+      description: t("mobile.server.customProviders.preset.openaiCompatibleDescription"),
+    },
+  ] as const satisfies readonly {
+    preset: CustomProviderPreset;
+    icon: typeof Globe;
+    title: string;
+    description: string;
+  }[];
   return (
     <SettingsContent>
       <Stack.Screen options={{ title: t("mobile.server.customProviders.add") }} />
@@ -154,10 +159,10 @@ function CustomProviderPresets({
         title={t("mobile.server.customProviders.models")}
         footer={t("mobile.server.customProviders.presetHint")}
       >
-        {PRESET_ROWS.map((row) => (
+        {rows.map((row) => (
           <SettingsRow
             key={row.preset}
-            supportingText={t(row.description)}
+            supportingText={row.description}
             leading={
               <View className="py-1.5 pr-1">
                 <row.icon size={22} color={muted} strokeWidth={1.5} />
@@ -167,7 +172,7 @@ function CustomProviderPresets({
               router.push({ pathname: "/server-settings/custom-provider", params: { serverId, preset: row.preset } })
             }
           >
-            <Typography.Paragraph numberOfLines={1}>{t(row.title)}</Typography.Paragraph>
+            <Typography.Paragraph numberOfLines={1}>{row.title}</Typography.Paragraph>
           </SettingsRow>
         ))}
       </SettingsSection>

@@ -2,6 +2,8 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/error/app";
 
 export const messages = {
+  "error.app.privateNetworkBlocked": "私有模式已阻止外部网络连接。",
+  "error.app.privateProgramBlocked": "私有模式禁止启动外部程序。",
   "error.app.externalLinkProtocol": "只有 HTTP(S) 链接可以在外部浏览器中打开。",
   "error.app.notificationsUnsupported": "该系统不支持桌面通知。",
   "error.app.notificationSettingsMissing": "该系统没有通知设置页面。",

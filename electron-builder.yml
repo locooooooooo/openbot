@@ -1,10 +1,6 @@
-appId: app.openbot.desktop
-productName: OpenBot
+appId: app.openbot.private
+productName: OpenBot Private
 copyright: Copyright © 2026 Synthetify Labs spółka z ograniczoną odpowiedzialnością
-protocols:
-  - name: OpenBot invitations
-    schemes:
-      - openbot
 asar: true
 artifactName: ${productName}-${version}-${arch}.${ext}
 electronUpdaterCompatibility: ">=2.16"
@@ -18,10 +14,7 @@ electronFuses:
   onlyLoadAppFromAsar: true
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: false
-publish:
-  provider: github
-  owner: nightly-labs
-  repo: openbot
+publish: []
 files:
   - out/**/*
   - package.json

@@ -1,6 +1,8 @@
 import { defineMessages } from "../../../message";
 
 export const messages = defineMessages("error.app", {
+  "error.app.privateNetworkBlocked": "Private mode blocked an external connection.",
+  "error.app.privateProgramBlocked": "Private mode blocks external programs.",
   "error.app.externalLinkProtocol": "Only HTTP(S) links can open in the external browser.",
   "error.app.notificationsUnsupported": "This system does not support desktop notifications.",
   "error.app.notificationSettingsMissing": "This system has no notification settings page.",

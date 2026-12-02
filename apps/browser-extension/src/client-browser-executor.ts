@@ -434,6 +434,7 @@ export async function runCommand(command: ClientBrowserCommand, context: Command
         await chrome.tabs.remove(id);
         return result("Closed the tab.", null);
     }
+    throw new BrowserCommandError("failed", "The browser command is not supported.");
   } catch (error) {
     if (!(error instanceof DialogBlocks)) throw error;
     const reached = error.dialog.openedAt >= started;
